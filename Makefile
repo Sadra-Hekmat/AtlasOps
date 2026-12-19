@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: up down logs ps setup lock test smoke reset
+.PHONY: up down logs ps setup lock test smoke reset demo demo-drift demo-incident demo-recover
 
 up:
 	docker compose up --build -d
@@ -29,6 +29,12 @@ test:
 
 smoke:
 	./scripts/smoke_test.sh
+
+demo:
+	./scripts/demo.sh traffic
+
+demo-drift demo-incident demo-recover:
+	./scripts/demo.sh $(@:demo-%=%)
 
 reset:
 	docker compose down --volumes --remove-orphans

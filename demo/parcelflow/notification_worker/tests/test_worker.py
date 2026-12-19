@@ -48,3 +48,11 @@ async def test_malformed_message_is_dead_lettered_not_requeued(body: bytes) -> N
     assert message.acked
     assert channel.published == [("notifications.dead", body)]
     assert not main.recent_notifications
+
+
+async def test_notification_survives_a_failed_order_lookup(monkeypatch) -> None:
+    monkeypatch.setattr(main.settings, "order_lookup_url", "http://127.0.0.1:1")
+    message, channel = FakeMessage(b'{"event_id": "1", "order_id": "2"}'), FakeChannel()
+    await main.handle_message(message, channel)
+    assert message.acked and channel.published == []
+    assert len(main.recent_notifications) == 1

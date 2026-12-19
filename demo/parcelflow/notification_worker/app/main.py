@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import aio_pika
+import httpx
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -26,6 +27,16 @@ processed_total = 0
 
 QUEUE = "notifications"
 DEAD_LETTER_QUEUE = "notifications.dead"
+
+
+async def look_up_order(order_id: Any) -> None:
+    """Best effort: a failed lookup must not stop the notification."""
+
+    try:
+        async with httpx.AsyncClient(base_url=settings.order_lookup_url, timeout=2) as client:
+            (await client.get(f"/orders/{order_id}")).raise_for_status()
+    except httpx.HTTPError:
+        logger.warning("Could not look up order %s", order_id, exc_info=True)
 
 
 async def process_notification(message: AbstractIncomingMessage) -> None:
@@ -46,6 +57,8 @@ async def process_notification(message: AbstractIncomingMessage) -> None:
         event_id = payload.get("event_id")
         event_type = payload.get("type", "unknown")
         span.set_attribute("messaging.message.id", str(event_id))
+        if settings.order_lookup_url:
+            await look_up_order(payload.get("order_id"))
         await asyncio.sleep(0.05)
         recent_notifications.appendleft(
             {
