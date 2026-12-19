@@ -1,0 +1,14 @@
+# Direct runtime dependencies. OpenTelemetry versions are pinned in
+# packages/python/atlasops_observability/pyproject.toml.
+# Run `make lock` after editing this file.
+aio-pika>=9.5.5,<10
+alembic>=1.16,<2
+asyncpg>=0.30,<1
+fastapi==0.139.2
+httptools
+httpx>=0.28.1,<1
+pydantic>=2.11,<3
+pydantic-settings>=2.10,<3
+SQLAlchemy[asyncio]>=2.0.41,<3
+uvicorn>=0.35,<1
+uvloop
