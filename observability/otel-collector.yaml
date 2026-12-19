@@ -20,6 +20,15 @@ processors:
         value: atlasops-local
         action: upsert
 
+  # Tempo's service graph names a database after its host unless peer.service is
+  # set. Use the database name, so databases sharing one server stay separate.
+  transform/database_peer:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - set(attributes["peer.service"], attributes["db.name"]) where attributes["db.name"] != nil and attributes["peer.service"] == nil
+
 exporters:
   otlp/tempo:
     endpoint: tempo:4317
@@ -43,7 +52,7 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, resource, batch]
+      processors: [memory_limiter, resource, transform/database_peer, batch]
       exporters: [otlp/tempo]
     metrics:
       receivers: [otlp]

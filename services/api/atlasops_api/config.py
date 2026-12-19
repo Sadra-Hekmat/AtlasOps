@@ -8,6 +8,7 @@ class Settings(BaseSettings):
 
     service_name: str = "atlasops-api"
     database_url: str = "postgresql+asyncpg://atlasops:atlasops-local@localhost:5432/atlasops"
+    prometheus_url: str = "http://localhost:9090"
     cors_origins: str = "http://localhost:3000,http://localhost:5173"
 
     @property

@@ -24,7 +24,10 @@ class Project(Base):
 
 class Service(Base):
     __tablename__ = "services"
-    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_services_project_name"),)
+    __table_args__ = (
+        UniqueConstraint("project_id", "name", name="uq_services_project_name"),
+        UniqueConstraint("project_id", "telemetry_name", name="uq_services_project_telemetry_name"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
@@ -33,6 +36,7 @@ class Service(Base):
     runtime: Mapped[str | None] = mapped_column(String(80))
     health_status: Mapped[str] = mapped_column(String(20), default="unknown", server_default="unknown")
     endpoint: Mapped[str | None] = mapped_column(String(255))
+    telemetry_name: Mapped[str | None] = mapped_column(String(160))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     project: Mapped[Project] = relationship(back_populates="services")

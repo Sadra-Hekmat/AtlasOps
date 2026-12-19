@@ -40,6 +40,7 @@ services:
       <<: *python-environment
       SERVICE_NAME: atlasops-api
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-atlasops}:${POSTGRES_PASSWORD:-atlasops-local}@postgres:5432/${ATLASOPS_DATABASE:-atlasops}
+      PROMETHEUS_URL: http://prometheus:9090
       CORS_ORIGINS: http://localhost:3000,http://localhost:5173
     ports:
       - "127.0.0.1:8000:8000"
@@ -124,7 +125,7 @@ services:
     environment:
       <<: *python-environment
       SERVICE_NAME: parcelflow-payments-api
-      PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-0.10}
+      PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-0.02}
       PAYMENT_MIN_LATENCY_MS: ${PAYMENT_MIN_LATENCY_MS:-60}
       PAYMENT_MAX_LATENCY_MS: ${PAYMENT_MAX_LATENCY_MS:-260}
     ports:
@@ -147,6 +148,7 @@ services:
     environment:
       <<: *python-environment
       SERVICE_NAME: parcelflow-notification-worker
+      ORDER_LOOKUP_URL: ${ORDER_LOOKUP_URL:-}
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-atlasops}:${RABBITMQ_DEFAULT_PASS:-atlasops-local}@rabbitmq:5672/
     ports:
       - "127.0.0.1:8103:8103"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -42,3 +43,41 @@ class SystemSummary(BaseModel):
     service_count: int
     dependency_count: int
     phase: str
+
+
+NodeHealth = Literal["healthy", "degraded", "failing", "unknown"]
+
+# confirmed: declared and seen in traces. unobserved: declared, but no recent
+# traffic. undeclared: seen in traces, but missing from the declared architecture.
+EdgeStatus = Literal["confirmed", "unobserved", "undeclared"]
+
+
+class TrafficMetrics(BaseModel):
+    requests_per_minute: float = 0
+    error_rate: float | None = None
+    p95_ms: float | None = None
+
+
+class TopologyNode(TrafficMetrics):
+    id: str
+    name: str
+    kind: str
+    runtime: str | None = None
+    telemetry_name: str | None = None
+    declared: bool = True
+    health: NodeHealth = "unknown"
+
+
+class TopologyEdge(TrafficMetrics):
+    id: str
+    source: str
+    target: str
+    protocol: str
+    status: EdgeStatus
+
+
+class Topology(BaseModel):
+    window_minutes: int
+    telemetry_available: bool
+    nodes: list[TopologyNode]
+    edges: list[TopologyEdge]
