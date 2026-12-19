@@ -47,13 +47,20 @@ async def fetch_observed_calls(client: httpx.AsyncClient, window_minutes: int) -
         return values
 
     by = "client, server, connection_type"
-    window = f"[{window_minutes}m]"
+
+    def recent(metric: str) -> str:
+        # increase() needs two different samples, so it reports 0 for a connection
+        # whose first sample already holds its count. A series that did not exist
+        # at the start of the window is entirely recent: use its value as is.
+        window = f"{window_minutes}m"
+        return f"(({metric} unless {metric} offset {window}) or increase({metric}[{window}]))"
+
     requests, failures, p95 = await asyncio.gather(
-        query(f"sum by ({by}) (increase(traces_service_graph_request_total{window}))"),
-        query(f"sum by ({by}) (increase(traces_service_graph_request_failed_total{window}))"),
+        query(f"sum by ({by}) ({recent('traces_service_graph_request_total')})"),
+        query(f"sum by ({by}) ({recent('traces_service_graph_request_failed_total')})"),
         query(
             f"histogram_quantile(0.95, sum by ({by}, le) "
-            f"(rate(traces_service_graph_request_server_seconds_bucket{window})))"
+            f"({recent('traces_service_graph_request_server_seconds_bucket')}))"
         ),
     )
     return [

@@ -7,14 +7,20 @@ web="${ATLASOPS_WEB_URL:-http://localhost:3000}"
 prometheus="${PROMETHEUS_URL:-http://localhost:9090}"
 tempo="${TEMPO_URL:-http://localhost:3200}"
 
+fail() {
+  echo "FAILED: $1" >&2
+  # Show the reason on the GitHub Actions summary page.
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=Smoke test::$1"; fi
+  exit 1
+}
+
 # retry <seconds> <description> <command...>
 retry() {
   local deadline=$((SECONDS + $1)) description="$2"
   shift 2
   until "$@"; do
     if ((SECONDS >= deadline)); then
-      echo "FAILED: ${description}" >&2
-      exit 1
+      fail "$description"
     fi
     sleep 2
   done
@@ -37,10 +43,7 @@ checkout() {
   case "$code" in
     200) trace_id="$(sed -E 's/.*"trace_id":"([0-9a-f]+)".*/\1/' "$body")" ;;
     402) return 1 ;;
-    *)
-      echo "FAILED: checkout returned HTTP ${code}: $(cat "$body")" >&2
-      exit 1
-      ;;
+    *) fail "checkout returned HTTP ${code}: $(cat "$body")" ;;
   esac
 }
 
