@@ -1,52 +1,46 @@
 import { useQuery } from '@tanstack/react-query'
-import type { CSSProperties } from 'react'
+import { lazy, Suspense } from 'react'
 import {
   Activity,
-  Boxes,
   Braces,
   Cable,
   CircleDot,
-  Database,
   GitBranch,
   Network,
   Radio,
-  ServerCog,
   ShieldCheck,
   Workflow,
 } from 'lucide-react'
 import { api } from './api'
+
+// The graph library is most of the bundle, so load it after the page shell.
+const Atlas = lazy(() => import('./Atlas'))
 
 const phaseItems = [
   { label: 'Monorepo foundation', done: true },
   { label: 'Control-plane API', done: true },
   { label: 'ParcelFlow demo', done: true },
   { label: 'Telemetry pipeline', done: true },
-  { label: 'Topology discovery', done: false },
+  { label: 'Topology discovery', done: true },
   { label: 'Deployment ingestion', done: false },
 ]
-
-function serviceIcon(kind: string) {
-  if (kind === 'database') return Database
-  if (kind === 'queue') return Radio
-  if (kind === 'worker') return ServerCog
-  return Boxes
-}
 
 const completedItems = phaseItems.filter((item) => item.done).length
 
 function App() {
   const health = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 15_000 })
   // Keep retrying after a failure so the page recovers by itself once the API is up.
-  const retryOnError = { refetchInterval: (query: { state: { status: string } }) => (query.state.status === 'error' ? 5_000 : false) } as const
-  const system = useQuery({ queryKey: ['system'], queryFn: api.system, ...retryOnError })
-  const services = useQuery({ queryKey: ['services'], queryFn: api.services, ...retryOnError })
+  const system = useQuery({
+    queryKey: ['system'],
+    queryFn: api.system,
+    refetchInterval: (query) => (query.state.status === 'error' ? 5_000 : false),
+  })
 
   // After a failed refetch React Query keeps the last data, so check for the error first.
   const healthData = health.isError ? undefined : health.data
   const connected = healthData?.status === 'ok'
   // Retrying without data resets a query to "pending", so only call the first attempt loading.
   const healthLoading = health.isPending && health.errorUpdateCount === 0
-  const servicesFailed = !services.data && services.errorUpdateCount > 0
   const connectionLabel = connected
     ? 'Control plane online'
     : healthData ? 'Database unavailable' : healthLoading ? 'Connecting' : 'API unreachable'
@@ -71,14 +65,14 @@ function App() {
 
         <div className="sidebar-footer">
           <div className="environment"><CircleDot size={14} /> local</div>
-          <span>Phase 1 · v0.1.0</span>
+          <span>Phase 2 · v0.2.0</span>
         </div>
       </aside>
 
       <main>
         <header className="topbar">
           <div>
-            <span className="eyebrow">FLAGSHIP PROJECT / PHASE 01</span>
+            <span className="eyebrow">FLAGSHIP PROJECT / PHASE 02</span>
             <h1>Operations, mapped.</h1>
           </div>
           <div className={`connection ${connected ? 'online' : ''}`}>
@@ -91,9 +85,10 @@ function App() {
             <div className="hero-copy">
               <span className="section-kicker"><Cable size={15} /> SOURCE → PRODUCTION</span>
               <h2>One operational model for the entire application.</h2>
-              <p>Phase 1 establishes the instrumented system AtlasOps will discover, explain, and eventually recover.</p>
+              <p>AtlasOps compares the architecture you declared with the calls it sees in live traces, and shows where they disagree.</p>
               <div className="hero-actions">
-                <a href="http://localhost:8100/docs" target="_blank" rel="noreferrer">Run ParcelFlow</a>
+                <a href="#system">Explore the map</a>
+                <a className="secondary" href="http://localhost:8100/docs" target="_blank" rel="noreferrer">Run ParcelFlow</a>
                 <a className="secondary" href="http://localhost:3001" target="_blank" rel="noreferrer">Open Grafana</a>
               </div>
             </div>
@@ -124,33 +119,18 @@ function App() {
         <section className="metrics-row">
           <article><span>Project</span><strong>{system.data?.project_name ?? '—'}</strong><small>instrumented demo system</small></article>
           <article><span>Services</span><strong>{system.data?.service_count ?? '—'}</strong><small>APIs, worker, data, queue</small></article>
-          <article><span>Dependencies</span><strong>{system.data?.dependency_count ?? '—'}</strong><small>declared Phase 1 edges</small></article>
+          <article><span>Dependencies</span><strong>{system.data?.dependency_count ?? '—'}</strong><small>declared connections</small></article>
           <article><span>Database</span><strong>{healthData?.database ?? (healthLoading ? 'checking' : 'unknown')}</strong><small>PostgreSQL control plane</small></article>
         </section>
 
         <section className="section" id="system">
           <div className="section-title">
-            <div><span className="eyebrow">DECLARED SYSTEM</span><h2>ParcelFlow service inventory</h2></div>
-            <span className="tag"><GitBranch size={14} /> main / local</span>
+            <div><span className="eyebrow">SYSTEM ATLAS</span><h2>Declared architecture, checked against live traffic</h2></div>
+            <span className="tag"><GitBranch size={14} /> local</span>
           </div>
-          {!services.data && (
-            <p className="notice" role="status">
-              {servicesFailed ? 'The AtlasOps API is not responding. Retrying every few seconds.' : 'Loading services…'}
-            </p>
-          )}
-          <div className="service-grid">
-            {services.data?.map((service, index) => {
-              const Icon = serviceIcon(service.kind)
-              return (
-                <article className="service-card" key={service.id} style={{ '--delay': `${index * 60}ms` } as CSSProperties}>
-                  <div className="service-top"><span className={`service-icon ${service.kind}`}><Icon size={18} /></span><span className="service-state">declared</span></div>
-                  <h3>{service.name}</h3>
-                  <p>{service.runtime ?? service.kind}</p>
-                  <div className="service-meta"><span>{service.kind}</span><span>{service.endpoint ? 'instrumented' : 'infrastructure'}</span></div>
-                </article>
-              )
-            })}
-          </div>
+          <Suspense fallback={<p className="notice" role="status">Loading the system map…</p>}>
+            <Atlas />
+          </Suspense>
         </section>
 
         <section className="bottom-grid" id="telemetry">
@@ -172,7 +152,7 @@ function App() {
         </section>
 
         <footer id="foundation">
-          <span>AtlasOps Phase 1 foundation</span>
+          <span>AtlasOps Phase 2 topology</span>
           <span>React · FastAPI · PostgreSQL · Docker · OpenTelemetry</span>
         </footer>
       </main>
