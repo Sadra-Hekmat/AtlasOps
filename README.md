@@ -1,16 +1,53 @@
-# AtlasOps — Phase 1 Foundation
+# AtlasOps
 
-AtlasOps is a visual operations platform that will map an application from source code to production. This repository is the Phase 1 foundation: a working monorepo, a React control-plane shell, a FastAPI API with PostgreSQL and Alembic, a small ParcelFlow microservice demo, and an OpenTelemetry observability stack.
+**AtlasOps compares the architecture you declared with the one that is actually running.** It reads live distributed traces, draws the system as an interactive map, shows the health of every service, and highlights connections that nobody declared.
+
+It comes with ParcelFlow, a small instrumented shop, so you can see it work on a real distributed system on your own machine.
+
+![The System Atlas during the demo: the Payments API is failing, and an undeclared call from the Notification Worker to the Orders API is highlighted in orange](docs/images/system-atlas.png)
+
+## Three-minute demo
+
+Start the stack (see [Start everything](#start-everything)), open http://localhost:3000, and keep traffic running in one terminal:
+
+```bash
+make demo
+```
+
+Then, in a second terminal:
+
+| Step | Command | What the map shows |
+|---|---|---|
+| 1 | | Declared connections turn solid as traffic confirms them |
+| 2 | `make demo-drift` | The notification worker starts calling the Orders API: an undeclared connection, in orange |
+| 3 | `make demo-incident` | Half of all payments are declined and the Payments API turns red |
+| 4 | `make demo-recover` | Both return to normal as old traffic leaves the time window |
+
+Select any service for its request rate, error rate, p95 latency, connections, and a link to its traces in Grafana.
+
+## How the map works
+
+1. Services send OpenTelemetry traces to the Collector, which forwards them to Tempo.
+2. Tempo condenses them into service-to-service metrics and writes those to Prometheus.
+3. `GET /api/v1/topology` merges them with the dependencies declared in PostgreSQL.
+
+| Connection | Meaning |
+|---|---|
+| Confirmed | Declared, and seen in recent traffic |
+| Not seen | Declared, but no traffic in the selected window |
+| Undeclared | Seen in traffic, but missing from the declared architecture |
+
+A service is *degraded* from 5% failed requests and *failing* from 20%. If Prometheus is unavailable, the declared map still loads and says that live data is missing. [ADR 0003](docs/adrs/0003-derive-topology-from-service-graph-metrics.md) explains the design.
 
 ## What is included
 
-- **AtlasOps web:** React 19 + TypeScript + Vite dashboard shell
+- **AtlasOps web:** React 19 + TypeScript + Vite dashboard with a React Flow system map
 - **AtlasOps API:** FastAPI control plane with PostgreSQL, SQLAlchemy, and Alembic
 - **ParcelFlow demo:** gateway, orders API, payments API, and notification worker
 - **Messaging:** RabbitMQ for asynchronous notification events
 - **Telemetry:** OpenTelemetry traces, metrics, and logs from every Python service
 - **Local observability:** OpenTelemetry Collector, Prometheus, Tempo, Loki, and Grafana
-- **Automation:** GitHub Actions checks for Python, frontend, and Compose files
+- **Automation:** GitHub Actions for linting, unit tests, the web build, and a full-stack smoke test
 
 ## Architecture
 
@@ -19,7 +56,8 @@ Browser
    │
    ▼
 AtlasOps Web ───────────────► AtlasOps API ─────────► PostgreSQL
-                                  │
+                                  │  ▲
+                                  │  └── live topology (from Prometheus)
                                   └──────── OTLP ──────────────┐
                                                                │
 ParcelFlow Gateway ──HTTP──► Orders API ───────────► PostgreSQL │
@@ -87,9 +125,9 @@ for i in $(seq 1 10); do
  done
 ```
 
-About 10% of payments are declined on purpose and return HTTP 402. The order is then stored as `payment_declined`; successful orders become `paid`.
+About 2% of payments are declined on purpose and return HTTP 402. The order is then stored as `payment_declined`; successful orders become `paid`.
 
-The payments service has a configurable failure rate. Set `PAYMENT_FAILURE_RATE=0.30` in `.env` to simulate a damaged deployment later.
+The payments service has a configurable failure rate. Change `PAYMENT_FAILURE_RATE` in `.env`, or run `make demo-incident`.
 
 ## Explore telemetry
 
@@ -165,6 +203,7 @@ make down        # stop containers
 make logs        # follow application logs
 make setup       # create .venv with the locked dependencies (needs uv)
 make test        # run static checks and Python tests
+make demo        # send steady demo traffic (see Three-minute demo)
 make smoke       # check a running stack from checkout to telemetry
 make lock        # refresh the Python lockfiles after changing dependencies
 make reset       # remove containers and local volumes
@@ -190,20 +229,15 @@ scripts/                          Validation, unit-test, and smoke-test helpers
 .github/workflows/ci.yml          Lint, unit tests, web build, and full-stack smoke test
 ```
 
-## Phase 1 completion checklist
+## Status
 
-- [x] Monorepo created
-- [x] React and FastAPI applications created
-- [x] PostgreSQL and Alembic configured
-- [x] Docker Compose environment created
-- [x] ParcelFlow demo services created
-- [x] Every Python service instrumented with OpenTelemetry
-- [x] Local traces, metrics, and logs pipeline configured
-- [x] CI and validation scripts included
+- [x] **Phase 1, foundation:** services, telemetry pipeline, migrations, CI configuration
+- [x] **Phase 2, topology:** live map, drift detection, service health
+- [ ] **Phase 3, deployments:** GitHub webhook ingestion and deployment history
+- [ ] **Phase 4, observability:** logs and traces inside AtlasOps
+- [ ] **Phase 5, incidents:** automatic incidents, timeline, and manual rollback
 
-## Deliberate Phase 1 limits
-
-This phase does **not** yet discover topology, ingest GitHub deployments, evaluate incidents, or trigger rollbacks. It creates the application and telemetry substrate those features will consume in later phases. Building the control room before laying the wiring would be stylish, but not useful.
+AtlasOps has no authentication yet, so run it locally only.
 
 ## License
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks a running stack end to end: dashboard -> API -> checkout -> telemetry.
+# Checks a running stack end to end: dashboard -> API -> checkout -> telemetry -> topology.
 set -euo pipefail
 
 gateway="${PARCELFLOW_URL:-http://localhost:8100}"
@@ -54,9 +54,20 @@ trace_reaches_worker() {
   curl -fsS -m 5 "${tempo}/api/traces/${trace_id}" 2>/dev/null | grep -q 'parcelflow-notification-worker'
 }
 
+# Gateway -> Orders must be confirmed by the traffic this script just sent.
+topology_is_live() {
+  curl -fsS -m 5 "${web}/api/v1/topology?window_minutes=5" 2>/dev/null | python3 -c '
+import json, sys
+topology = json.load(sys.stdin)
+names = {node["id"]: node["telemetry_name"] for node in topology["nodes"]}
+confirmed = {(names[e["source"]], names[e["target"]]) for e in topology["edges"] if e["status"] == "confirmed"}
+sys.exit(("parcelflow-gateway", "parcelflow-orders-api") not in confirmed)' 2>/dev/null
+}
+
 retry 60 "gateway is healthy" healthy "${gateway}/health"
 retry 60 "dashboard reaches the API and gets a trace ID" has_trace_id
 retry 60 "checkout completes" checkout
 retry 60 "checkout trace reaches the notification worker" trace_reaches_worker
 retry 60 "HTTP metrics are in Prometheus" metric_exists
+retry 60 "live topology confirms the checkout path" topology_is_live
 echo "Smoke test passed."
