@@ -87,6 +87,8 @@ for i in $(seq 1 10); do
  done
 ```
 
+About 10% of payments are declined on purpose and return HTTP 402. The order is then stored as `payment_declined`; successful orders become `paid`.
+
 The payments service has a configurable failure rate. Set `PAYMENT_FAILURE_RATE=0.30` in `.env` to simulate a damaged deployment later.
 
 ## Explore telemetry
@@ -107,6 +109,16 @@ rate(http_server_request_duration_seconds_count[5m])
 {service_name="parcelflow-gateway"}
 ```
 
+## Failure handling
+
+| Failure | What happens |
+|---|---|
+| Payment declined | HTTP 402, order marked `payment_declined` |
+| Payments service down | HTTP 503, order marked `payment_failed` |
+| RabbitMQ down after payment | Checkout still succeeds; the lost notification is logged and recorded on the trace |
+| Malformed queue message | Moved to the `notifications.dead` queue so it cannot block later messages |
+| AtlasOps database down | Health endpoint returns HTTP 503 and the dashboard says so |
+
 ## AtlasOps API and migration commands
 
 ```bash
@@ -125,17 +137,15 @@ curl http://localhost:8000/api/v1/services
 ### Frontend
 
 ```bash
-npm install
+npm ci
 npm run dev:web
 ```
 
 ### AtlasOps API
 
 ```bash
-python -m venv .venv
+make setup                  # creates .venv from the lockfiles; needs uv
 source .venv/bin/activate
-pip install -r services/python-requirements.txt
-pip install -e packages/python/atlasops_observability
 cd services/api
 alembic upgrade head
 uvicorn atlasops_api.main:app --reload --port 8000
@@ -153,8 +163,10 @@ docker compose up postgres rabbitmq otel-collector tempo loki prometheus grafana
 make up          # build and start the stack
 make down        # stop containers
 make logs        # follow application logs
-make test        # run local static checks and Python tests
-make smoke       # execute the demo checkout smoke test
+make setup       # create .venv with the locked dependencies (needs uv)
+make test        # run static checks and Python tests
+make smoke       # check a running stack from checkout to telemetry
+make lock        # refresh the Python lockfiles after changing dependencies
 make reset       # remove containers and local volumes
 ```
 
@@ -163,6 +175,8 @@ make reset       # remove containers and local volumes
 ```text
 apps/web/                         AtlasOps React dashboard
 services/api/                     AtlasOps FastAPI control plane
+services/python.Dockerfile        Shared image definition for all Python services
+services/requirements*.in|.lock   Python dependencies and their lockfiles
 packages/python/atlasops_observability/
                                   Shared OpenTelemetry bootstrap package
 demo/parcelflow/gateway/          Demo edge service
@@ -172,7 +186,8 @@ demo/parcelflow/notification_worker/
                                   Demo RabbitMQ consumer
 observability/                    Collector, Tempo, Loki, Prometheus, Grafana
 infra/postgres/                   Local database initialization
-scripts/                          Validation and smoke-test helpers
+scripts/                          Validation, unit-test, and smoke-test helpers
+.github/workflows/ci.yml          Lint, unit tests, web build, and full-stack smoke test
 ```
 
 ## Phase 1 completion checklist

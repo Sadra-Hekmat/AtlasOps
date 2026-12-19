@@ -10,7 +10,7 @@ The positioning should be:
 
 > **AtlasOps maps how software moves from source code to production, shows what changed, identifies what broke, and helps teams recover.**
 
-Your trend justification is also accurate. GitHub’s latest Octoverse report, published in October 2025, reported that TypeScript became GitHub’s most-used language in August 2025, while Python remained one of the dominant languages, especially around AI development. citeturn185412search0turn185412search9turn185412search37
+Your trend justification is also accurate. GitHub’s latest Octoverse report, published in October 2025, reported that TypeScript became GitHub’s most-used language in August 2025, while Python remained one of the dominant languages, especially around AI development.
 
 ## Do not build every feature first
 
@@ -44,7 +44,7 @@ An interactive topology showing:
 - Current health
 - Last deployment
 
-Use **React Flow** for the graph. It is designed for interactive node-based React interfaces, supports custom typed nodes, handles edges and interactions, and fits this use case far better than drawing SVG paths while questioning your life choices. citeturn148005search4turn148005search8
+Use **React Flow** for the graph. It is designed for interactive node-based React interfaces, supports custom typed nodes, handles edges and interactions, and fits this use case far better than drawing SVG paths while questioning your life choices.
 
 Each node should display:
 
@@ -94,7 +94,7 @@ Consume GitHub Actions events and display:
 - Related pull request
 - Services affected
 
-GitHub’s REST API supports listing workflow runs, retrieving logs, rerunning workflows, cancelling runs, and manually dispatching workflows. That gives AtlasOps a legitimate integration path instead of a collection of suspiciously convenient fake buttons. citeturn185412search5turn185412search7turn185412search33
+GitHub’s REST API supports listing workflow runs, retrieving logs, rerunning workflows, cancelling runs, and manually dispatching workflows. That gives AtlasOps a legitimate integration path instead of a collection of suspiciously convenient fake buttons.
 
 ### 4. Observability Explorer
 
@@ -116,7 +116,7 @@ container.id
 git.commit.sha
 ```
 
-OpenTelemetry is a sensible foundation because its Collector can receive, process, and export telemetry to different backends, avoiding hard coupling between AtlasOps and one monitoring vendor. citeturn185412search1turn185412search53turn185412search54
+OpenTelemetry is a sensible foundation because its Collector can receive, process, and export telemetry to different backends, avoiding hard coupling between AtlasOps and one monitoring vendor.
 
 ### 5. Incident Timeline
 
@@ -223,7 +223,7 @@ PostgreSQL
 WebSockets or Server-Sent Events
 ```
 
-FastAPI supports WebSockets, so the topology and incident timeline can update live without repeatedly polling the API like it is still 2008. citeturn148005search7turn148005search10
+FastAPI supports WebSockets, so the topology and incident timeline can update live without repeatedly polling the API like it is still 2008.
 
 ### Observability
 
@@ -245,7 +245,7 @@ Application Insights
 OpenTelemetry Collector
 ```
 
-Azure Monitor supports OpenTelemetry ingestion for logs, metrics, and traces, and Azure Container Apps now documents OpenTelemetry agent integration. Keep your application instrumentation vendor-neutral even when deploying to Azure. citeturn185412search4turn185412search14turn185412search41
+Azure Monitor supports OpenTelemetry ingestion for logs, metrics, and traces, and Azure Container Apps now documents OpenTelemetry agent integration. Keep your application instrumentation vendor-neutral even when deploying to Azure.
 
 ### Azure deployment
 
@@ -467,7 +467,7 @@ Only add automatic rollback after the manual flow works. Automatic production ro
 - Create the ParcelFlow demo application
 - Instrument every demo service with OpenTelemetry
 
-The official OpenTelemetry Demo can be used as an integration reference or test workload because it is specifically designed as a near-real-world microservice system for demonstrating telemetry. Your own smaller demo application should remain the main portfolio scenario so AtlasOps does not look like a reskinned tutorial. citeturn148005search0turn148005search3
+The official OpenTelemetry Demo can be used as an integration reference or test workload because it is specifically designed as a near-real-world microservice system for demonstrating telemetry. Your own smaller demo application should remain the main portfolio scenario so AtlasOps does not look like a reskinned tutorial.
 
 ## Phase 2: Topology
 
