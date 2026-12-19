@@ -21,15 +21,12 @@ processors:
         action: upsert
 
 exporters:
-  debug:
-    verbosity: basic
   otlp/tempo:
     endpoint: tempo:4317
     tls:
       insecure: true
   prometheus:
     endpoint: 0.0.0.0:8889
-    namespace: atlasops
     resource_to_telemetry_conversion:
       enabled: true
   otlphttp/loki:
@@ -47,7 +44,7 @@ service:
     traces:
       receivers: [otlp]
       processors: [memory_limiter, resource, batch]
-      exporters: [otlp/tempo, debug]
+      exporters: [otlp/tempo]
     metrics:
       receivers: [otlp]
       processors: [memory_limiter, resource, batch]
@@ -55,4 +52,4 @@ service:
     logs:
       receivers: [otlp]
       processors: [memory_limiter, resource, batch]
-      exporters: [otlphttp/loki, debug]
+      exporters: [otlphttp/loki]

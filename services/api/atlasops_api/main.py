@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from opentelemetry.trace import Status, StatusCode
 from sqlalchemy import func, select, text
@@ -42,10 +42,17 @@ async def root() -> dict[str, str]:
     return {"name": "AtlasOps", "phase": "1", "docs": "/docs"}
 
 
-@app.get("/api/v1/health", response_model=HealthResponse)
-async def health(session: AsyncSession = Depends(get_session)) -> HealthResponse:
+@app.get(
+    "/api/v1/health",
+    response_model=HealthResponse,
+    responses={503: {"model": HealthResponse, "description": "The database is unavailable"}},
+)
+async def health(response: Response, session: AsyncSession = Depends(get_session)) -> HealthResponse:
     database_status = "ok"
     with telemetry.tracer.start_as_current_span("atlasops.database.health") as span:
+        # Health routes are excluded from request tracing, so this is the root
+        # span: its trace ID only exists inside this block.
+        trace_id = current_trace_id()
         try:
             await session.execute(text("SELECT 1"))
         except Exception as exc:
@@ -54,44 +61,42 @@ async def health(session: AsyncSession = Depends(get_session)) -> HealthResponse
             span.set_status(Status(StatusCode.ERROR, str(exc)))
             logger.exception("Database health check failed")
     health_counter.add(1, {"database": database_status})
+    healthy = database_status == "ok"
+    if not healthy:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return HealthResponse(
-        status="ok" if database_status == "ok" else "degraded",
+        status="ok" if healthy else "degraded",
         service=settings.service_name,
         version=__version__,
         database=database_status,
-        trace_id=current_trace_id(),
+        trace_id=trace_id,
     )
 
 
 @app.get("/api/v1/services", response_model=list[ServiceSummary])
 async def list_services(session: AsyncSession = Depends(get_session)) -> list[Service]:
-    result = await session.scalars(select(Service).order_by(Service.name))
-    return list(result)
+    return list(await session.scalars(select(Service).order_by(Service.name)))
 
 
 @app.get("/api/v1/dependencies", response_model=list[DependencySummary])
-async def list_dependencies(session: AsyncSession = Depends(get_session)) -> list[DependencySummary]:
-    rows = (await session.execute(select(ServiceDependency).order_by(ServiceDependency.protocol))).scalars()
-    return [
-        DependencySummary(
-            id=row.id,
-            source_service_id=row.source_service_id,
-            target_service_id=row.target_service_id,
-            protocol=row.protocol,
-            discovery_source=row.discovery_source,
-        )
-        for row in rows
-    ]
+async def list_dependencies(session: AsyncSession = Depends(get_session)) -> list[ServiceDependency]:
+    return list(await session.scalars(select(ServiceDependency).order_by(ServiceDependency.protocol)))
 
 
 @app.get("/api/v1/system", response_model=SystemSummary)
 async def system_summary(session: AsyncSession = Depends(get_session)) -> SystemSummary:
-    project_name = await session.scalar(select(Project.name).limit(1)) or "Unconfigured"
-    service_count = await session.scalar(select(func.count()).select_from(Service)) or 0
-    dependency_count = await session.scalar(select(func.count()).select_from(ServiceDependency)) or 0
+    row = (
+        await session.execute(
+            select(
+                select(Project.name).order_by(Project.created_at).limit(1).scalar_subquery().label("project_name"),
+                select(func.count()).select_from(Service).scalar_subquery().label("service_count"),
+                select(func.count()).select_from(ServiceDependency).scalar_subquery().label("dependency_count"),
+            )
+        )
+    ).one()
     return SystemSummary(
-        project_name=project_name,
-        service_count=service_count,
-        dependency_count=dependency_count,
+        project_name=row.project_name or "Unconfigured",
+        service_count=row.service_count,
+        dependency_count=row.dependency_count,
         phase="Foundation",
     )

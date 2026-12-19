@@ -1,0 +1,13 @@
+line-length = 120
+target-version = "py312"
+src = ["services/api", "packages/python/atlasops_observability/src"]
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]
+
+[lint.isort]
+known-third-party = ["alembic"]
+known-first-party = ["app", "atlasops_api", "atlasops_observability"]

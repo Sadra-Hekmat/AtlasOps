@@ -28,6 +28,8 @@ class ServiceSummary(BaseModel):
 
 
 class DependencySummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     source_service_id: uuid.UUID
     target_service_id: uuid.UUID

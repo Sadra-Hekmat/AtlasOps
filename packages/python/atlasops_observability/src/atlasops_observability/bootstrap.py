@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from opentelemetry import metrics, trace
+from opentelemetry._logs import set_logger_provider
 from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
@@ -13,7 +14,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
@@ -24,6 +25,10 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 _configured_services: set[str] = set()
 _httpx_instrumented = False
 
+_CONSOLE_FORMAT = (
+    "%(asctime)s %(levelname)s %(name)s trace_id=%(otelTraceID)s span_id=%(otelSpanID)s %(message)s"
+)
+
 
 @dataclass(frozen=True)
 class Telemetry:
@@ -33,6 +38,12 @@ class Telemetry:
 
 def _is_insecure() -> bool:
     return os.getenv("OTEL_EXPORTER_OTLP_INSECURE", "true").lower() in {"1", "true", "yes"}
+
+
+def _export_enabled(signal: str) -> bool:
+    """Honor the standard OTEL_<SIGNAL>_EXPORTER=none switch (used by the tests)."""
+
+    return os.getenv(f"OTEL_{signal}_EXPORTER", "otlp").strip().lower() != "none"
 
 
 def current_trace_id() -> str | None:
@@ -56,6 +67,10 @@ def configure_telemetry(
 
     global _httpx_instrumented
 
+    # Emit the stable HTTP metrics (http.server.request.duration, in seconds)
+    # instead of the deprecated millisecond ones. Must be set before instrumenting.
+    os.environ.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", "http")
+
     if service_name not in _configured_services:
         endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
         resource = Resource.create(
@@ -67,36 +82,41 @@ def configure_telemetry(
         )
 
         tracer_provider = TracerProvider(resource=resource)
-        tracer_provider.add_span_processor(
-            BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint, insecure=_is_insecure()))
-        )
+        if _export_enabled("TRACES"):
+            tracer_provider.add_span_processor(
+                BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint, insecure=_is_insecure()))
+            )
         trace.set_tracer_provider(tracer_provider)
 
-        metric_reader = PeriodicExportingMetricReader(
-            OTLPMetricExporter(endpoint=endpoint, insecure=_is_insecure()),
-            export_interval_millis=10_000,
-        )
-        meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
+        metric_readers = []
+        if _export_enabled("METRICS"):
+            metric_readers.append(
+                PeriodicExportingMetricReader(
+                    OTLPMetricExporter(endpoint=endpoint, insecure=_is_insecure()),
+                    export_interval_millis=10_000,
+                )
+            )
+        meter_provider = MeterProvider(resource=resource, metric_readers=metric_readers)
         metrics.set_meter_provider(meter_provider)
 
         logger_provider = LoggerProvider(resource=resource)
-        logger_provider.add_log_record_processor(
-            BatchLogRecordProcessor(OTLPLogExporter(endpoint=endpoint, insecure=_is_insecure()))
-        )
+        if _export_enabled("LOGS"):
+            logger_provider.add_log_record_processor(
+                BatchLogRecordProcessor(OTLPLogExporter(endpoint=endpoint, insecure=_is_insecure()))
+            )
+        set_logger_provider(logger_provider)
+
         root_logger = logging.getLogger()
         root_logger.setLevel(os.getenv("LOG_LEVEL", "INFO"))
-        if not any(isinstance(handler, LoggingHandler) for handler in root_logger.handlers):
-            root_logger.addHandler(LoggingHandler(logger_provider=logger_provider))
-        if not any(isinstance(handler, logging.StreamHandler) and not isinstance(handler, LoggingHandler) for handler in root_logger.handlers):
+        if not any(type(handler) is logging.StreamHandler for handler in root_logger.handlers):
             console = logging.StreamHandler()
             console.setFormatter(
-                logging.Formatter(
-                    "%(asctime)s %(levelname)s %(name)s trace_id=%(otelTraceID)s span_id=%(otelSpanID)s %(message)s"
-                )
+                logging.Formatter(_CONSOLE_FORMAT, defaults={"otelTraceID": "0", "otelSpanID": "0"})
             )
             root_logger.addHandler(console)
 
-        LoggingInstrumentor().instrument(set_logging_format=False)
+        # Adds trace and span IDs to every record and installs the OTLP log handler.
+        LoggingInstrumentor().instrument(set_logging_format=False, inject_trace_context=True)
         _configured_services.add(service_name)
 
     if not _httpx_instrumented:

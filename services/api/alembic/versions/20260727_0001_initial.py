@@ -5,7 +5,7 @@ Revises:
 Create Date: 2026-07-27
 """
 
-from typing import Sequence
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
@@ -101,7 +101,8 @@ def upgrade() -> None:
     for dep_id, source_id, target_id, protocol in dependencies:
         op.execute(
             sa.text(
-                "INSERT INTO service_dependencies (id, source_service_id, target_service_id, protocol, discovery_source) "
+                "INSERT INTO service_dependencies "
+                "(id, source_service_id, target_service_id, protocol, discovery_source) "
                 "VALUES (CAST(:id AS UUID), CAST(:source_id AS UUID), CAST(:target_id AS UUID), :protocol, 'declared')"
             ).bindparams(id=dep_id, source_id=source_id, target_id=target_id, protocol=protocol)
         )
