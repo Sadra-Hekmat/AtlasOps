@@ -30,3 +30,20 @@ def test_configuring_twice_does_not_duplicate_handlers() -> None:
     before = logging.getLogger().handlers[:]
     configure_telemetry("test-service")
     assert logging.getLogger().handlers == before
+
+
+def test_database_queries_are_traced() -> None:
+    """Fails if the installed SQLAlchemy is too new for its instrumentation."""
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine("sqlite://")
+    configure_telemetry("test-service", sqlalchemy_engine=engine)
+    exporter = InMemorySpanExporter()
+    trace.get_tracer_provider().add_span_processor(SimpleSpanProcessor(exporter))
+    with engine.connect() as connection:
+        connection.execute(text("SELECT 1"))
+
+    assert any("db.system" in (span.attributes or {}) for span in exporter.get_finished_spans())

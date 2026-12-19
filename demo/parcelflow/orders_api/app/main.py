@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
+from opentelemetry.instrumentation.utils import suppress_instrumentation
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import DateTime, Float, Integer, String, func, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -82,7 +83,9 @@ order_counter = telemetry.meter.create_counter("parcelflow.orders.created")
 
 @app.get("/health")
 async def health(session: AsyncSession = Depends(get_session)) -> dict[str, str | None]:
-    await session.execute(text("SELECT 1"))
+    # Health probes are not customer traffic, so keep them off the live topology.
+    with suppress_instrumentation():
+        await session.execute(text("SELECT 1"))
     return {"status": "ok", "service": settings.service_name, "trace_id": current_trace_id()}
 
 
