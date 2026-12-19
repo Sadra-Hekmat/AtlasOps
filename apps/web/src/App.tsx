@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   Workflow,
 } from 'lucide-react'
-import { api, type ServiceSummary } from './api'
+import { api } from './api'
 
 const phaseItems = [
   { label: 'Monorepo foundation', done: true },
@@ -25,13 +25,6 @@ const phaseItems = [
   { label: 'Deployment ingestion', done: false },
 ]
 
-const fallbackServices: ServiceSummary[] = [
-  { id: '1', project_id: 'p', name: 'ParcelFlow Gateway', kind: 'service', runtime: 'Python/FastAPI', health_status: 'unknown', endpoint: null, created_at: '' },
-  { id: '2', project_id: 'p', name: 'Orders API', kind: 'service', runtime: 'Python/FastAPI', health_status: 'unknown', endpoint: null, created_at: '' },
-  { id: '3', project_id: 'p', name: 'Payments API', kind: 'service', runtime: 'Python/FastAPI', health_status: 'unknown', endpoint: null, created_at: '' },
-  { id: '4', project_id: 'p', name: 'Notification Worker', kind: 'worker', runtime: 'Python/aio-pika', health_status: 'unknown', endpoint: null, created_at: '' },
-]
-
 function serviceIcon(kind: string) {
   if (kind === 'database') return Database
   if (kind === 'queue') return Radio
@@ -39,13 +32,24 @@ function serviceIcon(kind: string) {
   return Boxes
 }
 
+const completedItems = phaseItems.filter((item) => item.done).length
+
 function App() {
   const health = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 15_000 })
-  const system = useQuery({ queryKey: ['system'], queryFn: api.system })
-  const services = useQuery({ queryKey: ['services'], queryFn: api.services })
+  // Keep retrying after a failure so the page recovers by itself once the API is up.
+  const retryOnError = { refetchInterval: (query: { state: { status: string } }) => (query.state.status === 'error' ? 5_000 : false) } as const
+  const system = useQuery({ queryKey: ['system'], queryFn: api.system, ...retryOnError })
+  const services = useQuery({ queryKey: ['services'], queryFn: api.services, ...retryOnError })
 
-  const serviceList = services.data ?? fallbackServices
-  const connected = health.data?.status === 'ok'
+  // After a failed refetch React Query keeps the last data, so check for the error first.
+  const healthData = health.isError ? undefined : health.data
+  const connected = healthData?.status === 'ok'
+  // Retrying without data resets a query to "pending", so only call the first attempt loading.
+  const healthLoading = health.isPending && health.errorUpdateCount === 0
+  const servicesFailed = !services.data && services.errorUpdateCount > 0
+  const connectionLabel = connected
+    ? 'Control plane online'
+    : healthData ? 'Database unavailable' : healthLoading ? 'Connecting' : 'API unreachable'
 
   return (
     <div className="shell">
@@ -78,7 +82,7 @@ function App() {
             <h1>Operations, mapped.</h1>
           </div>
           <div className={`connection ${connected ? 'online' : ''}`}>
-            <span /> {connected ? 'Control plane online' : 'Waiting for API'}
+            <span /> {connectionLabel}
           </div>
         </header>
 
@@ -108,9 +112,9 @@ function App() {
 
           <article className="status-card">
             <div className="card-heading"><ShieldCheck size={18} /><span>Foundation status</span></div>
-            <strong>{phaseItems.filter((item) => item.done).length}/{phaseItems.length}</strong>
+            <strong>{completedItems}/{phaseItems.length}</strong>
             <span className="muted">major capabilities prepared</span>
-            <div className="progress"><span style={{ width: `${(phaseItems.filter((item) => item.done).length / phaseItems.length) * 100}%` }} /></div>
+            <div className="progress"><span style={{ width: `${(completedItems / phaseItems.length) * 100}%` }} /></div>
             <div className="phase-list">
               {phaseItems.map((item) => <div key={item.label} className={item.done ? 'done' : ''}><span />{item.label}</div>)}
             </div>
@@ -118,10 +122,10 @@ function App() {
         </section>
 
         <section className="metrics-row">
-          <article><span>Project</span><strong>{system.data?.project_name ?? 'ParcelFlow'}</strong><small>instrumented demo system</small></article>
-          <article><span>Services</span><strong>{system.data?.service_count ?? 6}</strong><small>APIs, worker, data, queue</small></article>
-          <article><span>Dependencies</span><strong>{system.data?.dependency_count ?? 5}</strong><small>declared Phase 1 edges</small></article>
-          <article><span>Database</span><strong>{health.data?.database ?? 'checking'}</strong><small>PostgreSQL control plane</small></article>
+          <article><span>Project</span><strong>{system.data?.project_name ?? '—'}</strong><small>instrumented demo system</small></article>
+          <article><span>Services</span><strong>{system.data?.service_count ?? '—'}</strong><small>APIs, worker, data, queue</small></article>
+          <article><span>Dependencies</span><strong>{system.data?.dependency_count ?? '—'}</strong><small>declared Phase 1 edges</small></article>
+          <article><span>Database</span><strong>{healthData?.database ?? (healthLoading ? 'checking' : 'unknown')}</strong><small>PostgreSQL control plane</small></article>
         </section>
 
         <section className="section" id="system">
@@ -129,15 +133,20 @@ function App() {
             <div><span className="eyebrow">DECLARED SYSTEM</span><h2>ParcelFlow service inventory</h2></div>
             <span className="tag"><GitBranch size={14} /> main / local</span>
           </div>
+          {!services.data && (
+            <p className="notice" role="status">
+              {servicesFailed ? 'The AtlasOps API is not responding. Retrying every few seconds.' : 'Loading services…'}
+            </p>
+          )}
           <div className="service-grid">
-            {serviceList.map((service, index) => {
+            {services.data?.map((service, index) => {
               const Icon = serviceIcon(service.kind)
               return (
                 <article className="service-card" key={service.id} style={{ '--delay': `${index * 60}ms` } as CSSProperties}>
                   <div className="service-top"><span className={`service-icon ${service.kind}`}><Icon size={18} /></span><span className="service-state">declared</span></div>
                   <h3>{service.name}</h3>
                   <p>{service.runtime ?? service.kind}</p>
-                  <div className="service-meta"><span>{service.kind}</span><span>telemetry ready</span></div>
+                  <div className="service-meta"><span>{service.kind}</span><span>{service.endpoint ? 'instrumented' : 'infrastructure'}</span></div>
                 </article>
               )
             })}
@@ -157,7 +166,7 @@ function App() {
           </article>
           <article className="panel trace-panel">
             <div className="card-heading"><CircleDot size={18} /><span>Latest control-plane trace</span></div>
-            <code>{health.data?.trace_id ?? 'run the stack to receive a trace id'}</code>
+            <code>{healthData?.trace_id ?? 'run the stack to receive a trace id'}</code>
             <p>Trace IDs are returned by the health endpoint so the UI-to-database path can be located immediately.</p>
           </article>
         </section>

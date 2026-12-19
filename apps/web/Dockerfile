@@ -1,8 +1,8 @@
 FROM node:22.16-alpine AS build
 WORKDIR /workspace
-COPY package.json ./
+COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/package.json
-RUN npm install
+RUN npm ci --no-audit --no-fund
 COPY apps/web apps/web
 RUN npm run build:web
 

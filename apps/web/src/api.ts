@@ -24,16 +24,17 @@ export interface ServiceSummary {
   created_at: string
 }
 
-async function request<T>(path: string): Promise<T> {
+async function request<T>(path: string, acceptedStatuses: number[] = []): Promise<T> {
   const response = await fetch(path)
-  if (!response.ok) {
+  if (!response.ok && !acceptedStatuses.includes(response.status)) {
     throw new Error(`Request failed with ${response.status}`)
   }
   return response.json() as Promise<T>
 }
 
 export const api = {
-  health: () => request<Health>('/api/v1/health'),
+  // A 503 still carries a health body that says what is wrong.
+  health: () => request<Health>('/api/v1/health', [503]),
   system: () => request<SystemSummary>('/api/v1/system'),
   services: () => request<ServiceSummary[]>('/api/v1/services'),
 }
