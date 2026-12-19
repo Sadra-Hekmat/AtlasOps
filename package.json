@@ -1,0 +1,17 @@
+{
+  "name": "atlasops",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace @atlasops/web",
+    "build:web": "npm run build --workspace @atlasops/web",
+    "lint:web": "npm run lint --workspace @atlasops/web",
+    "typecheck:web": "npm run typecheck --workspace @atlasops/web"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

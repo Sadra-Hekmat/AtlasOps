@@ -1,0 +1,281 @@
+name: atlasops
+
+x-python-environment: &python-environment
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}
+  OTEL_EXPORTER_OTLP_INSECURE: ${OTEL_EXPORTER_OTLP_INSECURE:-true}
+  OTEL_ENVIRONMENT: ${OTEL_ENVIRONMENT:-local}
+  PYTHONUNBUFFERED: "1"
+
+x-python-service: &python-service
+  restart: unless-stopped
+  networks:
+    - atlasops
+  depends_on:
+    otel-collector:
+      condition: service_started
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - atlasops
+    restart: unless-stopped
+
+  api:
+    <<: *python-service
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    command: ["sh", "-c", "alembic upgrade head && uvicorn atlasops_api.main:app --host 0.0.0.0 --port 8000"]
+    environment:
+      <<: *python-environment
+      SERVICE_NAME: atlasops-api
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-atlasops}:${POSTGRES_PASSWORD:-atlasops-local}@postgres:5432/${ATLASOPS_DATABASE:-atlasops}
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 20s
+
+  parcelflow-gateway:
+    <<: *python-service
+    build:
+      context: .
+      dockerfile: demo/parcelflow/gateway/Dockerfile
+    environment:
+      <<: *python-environment
+      SERVICE_NAME: parcelflow-gateway
+      ORDERS_API_URL: http://orders-api:8101
+      PAYMENTS_API_URL: http://payments-api:8102
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://atlasops:atlasops-local@rabbitmq:5672/}
+    ports:
+      - "8100:8100"
+    depends_on:
+      orders-api:
+        condition: service_healthy
+      payments-api:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health')"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
+
+  orders-api:
+    <<: *python-service
+    build:
+      context: .
+      dockerfile: demo/parcelflow/orders_api/Dockerfile
+    environment:
+      <<: *python-environment
+      SERVICE_NAME: parcelflow-orders-api
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-atlasops}:${POSTGRES_PASSWORD:-atlasops-local}@postgres:5432/${PARCELFLOW_DATABASE:-parcelflow}
+    ports:
+      - "8101:8101"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8101/health')"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
+
+  payments-api:
+    <<: *python-service
+    build:
+      context: .
+      dockerfile: demo/parcelflow/payments_api/Dockerfile
+    environment:
+      <<: *python-environment
+      SERVICE_NAME: parcelflow-payments-api
+      PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-0.10}
+      PAYMENT_MIN_LATENCY_MS: ${PAYMENT_MIN_LATENCY_MS:-60}
+      PAYMENT_MAX_LATENCY_MS: ${PAYMENT_MAX_LATENCY_MS:-260}
+    ports:
+      - "8102:8102"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8102/health')"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+
+  notification-worker:
+    <<: *python-service
+    build:
+      context: .
+      dockerfile: demo/parcelflow/notification_worker/Dockerfile
+    environment:
+      <<: *python-environment
+      SERVICE_NAME: parcelflow-notification-worker
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://atlasops:atlasops-local@rabbitmq:5672/}
+    ports:
+      - "8103:8103"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8103/health')"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 20s
+
+  postgres:
+    image: postgres:16.9-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-atlasops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atlasops-local}
+      POSTGRES_DB: postgres
+      ATLASOPS_DATABASE: ${ATLASOPS_DATABASE:-atlasops}
+      PARCELFLOW_DATABASE: ${PARCELFLOW_DATABASE:-parcelflow}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
+    networks:
+      - atlasops
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-atlasops} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-atlasops}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-atlasops-local}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - atlasops
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.130.1
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8889:8889"
+    networks:
+      - atlasops
+    depends_on:
+      tempo:
+        condition: service_started
+      loki:
+        condition: service_started
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - atlasops
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:2.8.1
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "3200:3200"
+    networks:
+      - atlasops
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.5.2
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    volumes:
+      - ./observability/loki.yaml:/etc/loki/local-config.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
+    networks:
+      - atlasops
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-atlasops-local}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_FEATURE_TOGGLES_ENABLE: traceToMetrics,traceqlEditor
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    networks:
+      - atlasops
+    depends_on:
+      prometheus:
+        condition: service_started
+      tempo:
+        condition: service_started
+      loki:
+        condition: service_started
+    restart: unless-stopped
+
+networks:
+  atlasops:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
+  prometheus-data:
+  tempo-data:
+  loki-data:
+  grafana-data:

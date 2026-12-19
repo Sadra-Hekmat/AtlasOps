@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "atlasops-observability"
+version = "0.1.0"
+description = "Shared OpenTelemetry bootstrap helpers for AtlasOps services"
+requires-python = ">=3.12"
+dependencies = [
+  "opentelemetry-api==1.44.0",
+  "opentelemetry-sdk==1.44.0",
+  "opentelemetry-exporter-otlp-proto-grpc==1.44.0",
+  "opentelemetry-instrumentation-fastapi==0.65b0",
+  "opentelemetry-instrumentation-httpx==0.65b0",
+  "opentelemetry-instrumentation-sqlalchemy==0.65b0",
+  "opentelemetry-instrumentation-logging==0.65b0"
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
