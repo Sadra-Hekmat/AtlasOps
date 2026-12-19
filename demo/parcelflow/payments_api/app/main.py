@@ -19,7 +19,7 @@ logger = logging.getLogger("parcelflow.payments")
 app = FastAPI(title="ParcelFlow Payments API", version="0.1.0")
 telemetry = configure_telemetry(settings.service_name, app=app)
 payment_counter = telemetry.meter.create_counter("parcelflow.payment_authorizations")
-payment_latency = telemetry.meter.create_histogram("parcelflow.payment_latency_ms", unit="ms")
+payment_latency = telemetry.meter.create_histogram("parcelflow.payment.latency", unit="ms")
 
 
 class AuthorizationRequest(BaseModel):

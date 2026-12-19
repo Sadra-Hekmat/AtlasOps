@@ -3,10 +3,11 @@ from __future__ import annotations
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import DateTime, Float, Integer, String, func, select, text
+from sqlalchemy import DateTime, Float, Integer, String, func, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -42,6 +43,10 @@ class CreateOrder(BaseModel):
     sku: str = Field(min_length=2, max_length=120)
     quantity: int = Field(ge=1, le=20)
     amount: float = Field(gt=0)
+
+
+class UpdateOrderStatus(BaseModel):
+    status: Literal["paid", "payment_declined", "payment_failed"]
 
 
 class OrderResponse(BaseModel):
@@ -87,13 +92,26 @@ async def create_order(payload: CreateOrder, session: AsyncSession = Depends(get
     session.add(order)
     await session.commit()
     await session.refresh(order)
-    order_counter.add(1, {"sku": payload.sku})
+    # No SKU label: it is free text from the customer and would create one series per value.
+    order_counter.add(1)
+    return order
+
+
+@app.patch("/orders/{order_id}/status", response_model=OrderResponse)
+async def update_order_status(
+    order_id: uuid.UUID, payload: UpdateOrderStatus, session: AsyncSession = Depends(get_session)
+) -> Order:
+    order = await session.get(Order, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    order.status = payload.status
+    await session.commit()
     return order
 
 
 @app.get("/orders/{order_id}", response_model=OrderResponse)
 async def get_order(order_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> Order:
-    order = await session.scalar(select(Order).where(Order.id == order_id))
+    order = await session.get(Order, order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
     return order
